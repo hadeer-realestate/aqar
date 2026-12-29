@@ -202,30 +202,240 @@ function seedData() {
   };
 }
 
-function load() {
+function defaultSettings() {
+  return { appName: 'دفتر العقار', agent: 'هدير محمود', phone: '', seeded: false };
+}
+
+function loadCache() {
   try {
     const raw = localStorage.getItem(DB_KEY);
     if (raw) {
       const d = JSON.parse(raw);
       if (d && Array.isArray(d.units)) {
         d.leads = Array.isArray(d.leads) ? d.leads : [];
-        d.settings = Object.assign({ appName: 'دفتر العقار', agent: 'هدير محمود', phone: '', seeded: false }, d.settings || {});
+        d.settings = Object.assign(defaultSettings(), d.settings || {});
         return d;
       }
     }
-  } catch (e) { console.warn('load failed', e); }
-  const s = seedData();
-  persist(s);
-  return s;
+  } catch (e) { console.warn('cache read failed', e); }
+  return null;
 }
 
-function persist(d) {
-  try { localStorage.setItem(DB_KEY, JSON.stringify(d)); return true; }
-  catch (e) { toast('مساحة التخزين اتملّت — امسح صور قديمة أو اعمل نسخة احتياطية'); return false; }
+function persistLocalOnly(d) {
+  try { localStorage.setItem(DB_KEY, JSON.stringify(d)); } catch (e) { console.warn('cache write failed', e); }
 }
+
+function persist(d) { persistLocalOnly(d); queueSync(); return true; }
 function save() { state.updatedAt = nowStamp(); persist(state); }
 
 function storageKB() { try { return Math.round((localStorage.getItem(DB_KEY) || '').length / 1024); } catch (e) { return 0; } }
+
+/* ---------------- cloud (Supabase) ---------------- */
+const SB_URL = 'https://ggawsxgczvyfoqpxtoli.supabase.co';
+const SB_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImdnYXdzeGdjenZ5Zm9xcHh0b2xpIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTg1NTkwMzEsImV4cCI6MjExNDEzNTAzMX0.wT9MJXUNfnwb8fjK3uCWF6q5gvjanM4147YxotXxx_U';
+const sb = window.supabase.createClient(SB_URL, SB_KEY, {
+  auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false }
+});
+let session = null;
+let rtChannel = null;
+
+const toNum = (v) => (v === '' || v == null || isNaN(Number(v)) ? null : Number(v));
+const toIso = (v) => { const d = new Date(v); return isNaN(d.getTime()) ? new Date().toISOString() : d.toISOString(); };
+const tsToLocal = (v) => { if (!v) return nowStamp(); const d = new Date(v); return isNaN(d.getTime()) ? nowStamp() : stamp(d); };
+
+function unitToRow(u) {
+  return {
+    id: u.id, type: u.type || 'apartment', purpose: u.purpose || 'sale',
+    area: u.area || '', city: u.city || '', size: toNum(u.size),
+    floor: u.floor == null ? '' : String(u.floor), rooms: toNum(u.rooms), baths: toNum(u.baths),
+    reception: u.reception == null ? '' : String(u.reception), finishing: u.finishing || '',
+    price: toNum(u.price), garage: !!u.garage, down_payment: toNum(u.downPayment), years: toNum(u.years),
+    delivery: u.delivery || '', available: u.available || 'available',
+    contact_name: u.contactName || '', contact_phone: u.contactPhone || '', notes: u.notes || '',
+    photos: Array.isArray(u.photos) ? u.photos : [],
+    created_at: toIso(u.createdAt), updated_at: toIso(u.updatedAt)
+  };
+}
+function rowToUnit(r) {
+  return {
+    id: r.id, type: r.type, purpose: r.purpose, area: r.area || '', city: r.city || '',
+    size: r.size, floor: r.floor || '', rooms: r.rooms, baths: r.baths, reception: r.reception || '',
+    finishing: r.finishing || '', price: r.price, garage: !!r.garage, downPayment: r.down_payment,
+    years: r.years, delivery: r.delivery || '', available: r.available || 'available',
+    contactName: r.contact_name || '', contactPhone: r.contact_phone || '', notes: r.notes || '',
+    photos: Array.isArray(r.photos) ? r.photos : [],
+    createdAt: tsToLocal(r.created_at), updatedAt: tsToLocal(r.updated_at)
+  };
+}
+function leadToRow(l) {
+  return {
+    id: l.id, name: l.name || '', phone: l.phone || '', unit_id: l.unitId || null,
+    interest: l.interest || '', source: l.source || 'واتساب', status: l.status || 'new',
+    notes: l.notes || '', follow_up: l.followUp || null, history: Array.isArray(l.history) ? l.history : [],
+    created_at: toIso(l.createdAt), updated_at: toIso(l.updatedAt)
+  };
+}
+function rowToLead(r) {
+  return {
+    id: r.id, name: r.name || '', phone: r.phone || '', unitId: r.unit_id || '',
+    interest: r.interest || '', source: r.source || 'واتساب', status: r.status || 'new',
+    notes: r.notes || '', followUp: r.follow_up || '', history: Array.isArray(r.history) ? r.history : [],
+    createdAt: tsToLocal(r.created_at), updatedAt: tsToLocal(r.updated_at)
+  };
+}
+
+function setBanner(offline) {
+  let el = document.getElementById('net-banner');
+  if (offline) {
+    if (!el) {
+      el = document.createElement('div');
+      el.id = 'net-banner';
+      el.style.cssText = 'position:fixed;bottom:0;left:0;right:0;z-index:9999;background:#8a3d22;color:#fff;font-family:Cairo,sans-serif;font-size:13px;padding:9px 14px;text-align:center;box-shadow:0 -2px 10px rgba(0,0,0,.15)';
+      el.textContent = 'مفيش نت — التغييرات محفوظة على الجهاز وهتترفع لوحدها لما الاتصال يرجع';
+      document.body.appendChild(el);
+    }
+  } else if (el) { el.remove(); }
+}
+
+let syncTimer = null, syncing = false, syncAgain = false;
+function queueSync() { clearTimeout(syncTimer); syncTimer = setTimeout(() => { syncNow(); }, 500); }
+
+async function syncNow() {
+  if (!session) return;
+  if (syncing) { syncAgain = true; return; }
+  syncing = true;
+  try {
+    const us = state.units.map(unitToRow);
+    const ls = state.leads.map(leadToRow);
+    if (us.length) { const r = await sb.from('units').upsert(us); if (r.error) throw r.error; }
+    if (ls.length) { const r = await sb.from('leads').upsert(ls); if (r.error) throw r.error; }
+    const du = await sb.from('units').select('id');
+    if (du.error) throw du.error;
+    const dl = await sb.from('leads').select('id');
+    if (dl.error) throw dl.error;
+    const keepU = new Set(us.map((x) => x.id));
+    const keepL = new Set(ls.map((x) => x.id));
+    const delL = (dl.data || []).map((r) => r.id).filter((id) => !keepL.has(id));
+    const delU = (du.data || []).map((r) => r.id).filter((id) => !keepU.has(id));
+    if (delL.length) { const r = await sb.from('leads').delete().in('id', delL); if (r.error) throw r.error; }
+    if (delU.length) { const r = await sb.from('units').delete().in('id', delU); if (r.error) throw r.error; }
+    setBanner(false);
+  } catch (e) {
+    console.warn('sync failed', e);
+    setBanner(true);
+  } finally {
+    syncing = false;
+    if (syncAgain) { syncAgain = false; syncNow(); }
+  }
+}
+
+function isTyping() {
+  const a = document.activeElement;
+  return !!(a && ['INPUT', 'TEXTAREA', 'SELECT'].includes(a.tagName));
+}
+
+async function refreshFromCloud() {
+  try {
+    const u = await sb.from('units').select('*');
+    if (u.error) throw u.error;
+    const l = await sb.from('leads').select('*');
+    if (l.error) throw l.error;
+    state.units = (u.data || []).map(rowToUnit);
+    state.leads = (l.data || []).map(rowToLead);
+    persistLocalOnly(state);
+    setBanner(false);
+    render();
+  } catch (e) {
+    console.warn('refresh failed', e);
+    setBanner(true);
+  }
+}
+
+let remoteTimer = null;
+function onRemoteChange() {
+  clearTimeout(remoteTimer);
+  remoteTimer = setTimeout(() => {
+    if (syncing) return;
+    if (isTyping()) return;
+    refreshFromCloud();
+  }, 800);
+}
+
+function subscribeRealtime() {
+  if (rtChannel) return;
+  rtChannel = sb.channel('aqar-live')
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'units' }, onRemoteChange)
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'leads' }, onRemoteChange)
+    .subscribe();
+}
+
+window.addEventListener('online', () => { if (session) { syncNow(); } });
+window.addEventListener('offline', () => setBanner(true));
+
+/* ---------------- auth ---------------- */
+function renderAuth(message) {
+  document.body.innerHTML =
+    '<div style="min-height:100vh;display:grid;place-items:center;padding:22px;background:#f7f1e7">' +
+      '<div style="width:100%;max-width:380px;background:#fff;border:1px solid #eadfce;border-radius:18px;padding:22px;box-shadow:0 10px 30px rgba(120,90,50,.08)">' +
+        '<div style="display:flex;align-items:center;gap:10px;margin-bottom:6px">' +
+          '<div style="width:38px;height:38px;border-radius:12px;background:#a84a29;color:#fff;display:grid;place-items:center;font-weight:800">د</div>' +
+          '<div style="font-family:Cairo,sans-serif;font-weight:800;font-size:18px;color:#2f2a24">دفتر العقار</div>' +
+        '</div>' +
+        '<div style="font-family:Cairo,sans-serif;color:#8b8175;font-size:13px;margin-bottom:16px">ادخلي بإيميلك وباسورد الفريق.</div>' +
+        '<form id="auth-form" style="display:grid;gap:10px;font-family:Cairo,sans-serif">' +
+          '<input name="email" type="email" required placeholder="الإيميل" autocomplete="username" style="padding:12px;border:1px solid #e3d8c6;border-radius:12px;font-size:15px">' +
+          '<input name="password" type="password" required placeholder="الباسورد" autocomplete="current-password" style="padding:12px;border:1px solid #e3d8c6;border-radius:12px;font-size:15px">' +
+          '<button type="submit" style="padding:12px;border:0;border-radius:12px;background:#a84a29;color:#fff;font-weight:800;font-size:15px">دخول</button>' +
+          '<div id="auth-msg" style="color:#a03024;font-size:13px;min-height:18px">' + esc(message || '') + '</div>' +
+        '</form>' +
+      '</div>' +
+    '</div>';
+  const form = document.getElementById('auth-form');
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const fd = new FormData(form);
+    const msg = document.getElementById('auth-msg');
+    msg.style.color = '#8b8175';
+    msg.textContent = 'بندخل…';
+    const { error } = await sb.auth.signInWithPassword({
+      email: String(fd.get('email') || '').trim(),
+      password: String(fd.get('password') || '')
+    });
+    if (error) {
+      msg.style.color = '#a03024';
+      msg.textContent = error.message === 'Invalid login credentials'
+        ? 'الإيميل أو الباسورد غلط'
+        : (error.message || 'مش قادر أدخل');
+      return;
+    }
+    location.reload();
+  });
+}
+
+async function startApp(s) {
+  session = s;
+  const cached = loadCache();
+  state = {
+    version: 1,
+    settings: cached ? cached.settings : defaultSettings(),
+    units: cached ? cached.units : [],
+    leads: cached ? cached.leads : []
+  };
+  ui.filters = { type: '', purpose: '', area: '', pmin: '', pmax: '', smin: '', smax: '', rooms: '', avail: '' };
+  render();
+  await refreshFromCloud();
+  subscribeRealtime();
+}
+
+async function boot() {
+  try {
+    const { data } = await sb.auth.getSession();
+    if (data && data.session) { await startApp(data.session); return; }
+  } catch (e) { console.warn('session check failed', e); }
+  renderAuth();
+}
+
+sb.auth.onAuthStateChange((ev) => { if (ev === 'SIGNED_OUT') { session = null; renderAuth(); } });
 
 /* ---------------- shell ---------------- */
 function navBar(active) {
@@ -838,7 +1048,12 @@ function viewData() {
     active: 'data',
     body:
       '<div class="hint" style="margin-top:14px">' + ICON.info +
-        '<div><b>مهم:</b> كل الوحدات والعملاء محفوظين في المتصفح على الجهاز ده بس. مفيش سيرفر مشترك لسه، فلو فتحتي التطبيق على موبايل تاني أو متصفح تاني هتلاقيه فاضي. عشان تنقلي البيانات: اعملّي «تصدير» هنا، وبعدين «استيراد» على الجهاز التاني.</div></div>' +
+        '<div><b>البيانات مشتركة:</b> كل الوحدات والعملاء محفوظين على السيرفر، وأي حد داخل بحسابه بيشوف نفس البيانات. الصور بتترفع مع الوحدة، فمحتاجة نت وقت الإضافة.</div></div>' +
+      '<div class="section card pad">' +
+        '<div style="font-weight:800;margin-bottom:4px">الحساب</div>' +
+        '<div class="small muted" style="margin-bottom:12px">' + esc((session && session.user && session.user.email) || '') + '</div>' +
+        '<button class="btn btn-sm btn-ghost btn-block" data-act="sign-out">تسجيل الخروج</button>' +
+      '</div>' +
       '<div class="stats section">' +
         '<div class="stat"><div class="v num">' + state.units.length + '</div><div class="k">وحدة</div></div>' +
         '<div class="stat"><div class="v num">' + state.leads.length + '</div><div class="k">عميل</div></div>' +
@@ -929,6 +1144,15 @@ document.addEventListener('click', async (e) => {
   const el = e.target.closest('[data-act]');
   if (!el) return;
   const act = el.dataset.act, id = el.dataset.id;
+
+  if (act === 'sign-out') {
+    const ok = await askDialog('تسجيل الخروج', 'هتخرجي من الحساب على الجهاز ده. البيانات على السيرفر مش هتتأثر.', 'خروج', true);
+    if (!ok) return;
+    try { await sb.auth.signOut(); } catch (e) {}
+    session = null;
+    renderAuth();
+    return;
+  }
 
   if (act === 'toggle-filters') { ui.showFilters = !ui.showFilters; viewUnits(); return; }
 
@@ -1131,10 +1355,5 @@ document.addEventListener('submit', async (e) => {
 });
 
 /* ---------------- init ---------------- */
-function init() {
-  state = load();
-  ui.filters = { type: '', purpose: '', area: '', pmin: '', pmax: '', smin: '', smax: '', rooms: '', avail: '' };
-  render();
-  window.addEventListener('hashchange', () => { window.scrollTo(0, 0); render(); });
-}
-init();
+window.addEventListener('hashchange', () => { if (!state) return; window.scrollTo(0, 0); render(); });
+boot();
