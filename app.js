@@ -780,7 +780,7 @@ function viewUnitForm(id) {
         '<div class="field"><label>ملاحظات</label><textarea class="textarea" name="notes" placeholder="أي تفاصيل تفيد العميل أو الفريق">' + esc(v.notes) + '</textarea></div>' +
       '</div>' +
       '<div class="card pad">' +
-        '<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px"><div style="font-weight:800;font-size:13.5px">الصور</div><div class="tiny muted">تتحفظ على الجهاز</div></div>' +
+        '<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px"><div style="font-weight:800;font-size:13.5px">الصور</div><div class="tiny muted">بتترفع مع الوحدة</div></div>' +
         '<div class="photos" id="photo-grid"></div>' +
         '<input type="file" id="photo-input" accept="image/*" multiple hidden>' +
       '</div>' +
@@ -1033,7 +1033,7 @@ function viewToday() {
       listBlock('مستنيين رد', r.waiting, 'مفيش عملاء مستنيين رد.') +
       '<div class="section"><div class="section-head"><h2>آخر العملاء</h2><button class="link-btn" data-act="go" data-to="leads">كل العملاء</button></div>' +
         recent.map(leadRow).join('') + '</div>' +
-      '<div class="section hint info">' + ICON.info + '<div>البيانات محفوظة على الجهاز ده. اعمل نسخة احتياطية من صفحة «النسخ» كل فترة.</div></div>' +
+      '<div class="section hint info">' + ICON.info + '<div>البيانات محفوظة على السيرفر ومشتركة مع كل الفريق. اعمل نسخة احتياطية من صفحة «البيانات» كل فترة.</div></div>' +
       '<div style="height:10px"></div>'
   });
 }
@@ -1044,7 +1044,7 @@ function viewData() {
   const kb = storageKB();
   $('#app').innerHTML = shell({
     title: 'النسخ والإعدادات',
-    subtitle: 'بياناتك على الجهاز ده',
+    subtitle: 'بياناتك ونسخة احتياطية',
     active: 'data',
     body:
       '<div class="hint" style="margin-top:14px">' + ICON.info +
@@ -1057,7 +1057,7 @@ function viewData() {
       '<div class="stats section">' +
         '<div class="stat"><div class="v num">' + state.units.length + '</div><div class="k">وحدة</div></div>' +
         '<div class="stat"><div class="v num">' + state.leads.length + '</div><div class="k">عميل</div></div>' +
-        '<div class="stat wide"><div class="v num">' + (kb >= 1024 ? (kb / 1024).toFixed(1) + ' م.ب' : kb + ' ك.ب') + '</div><div class="k">حجم البيانات على الجهاز</div></div>' +
+        '<div class="stat wide"><div class="v num">' + (kb >= 1024 ? (kb / 1024).toFixed(1) + ' م.ب' : kb + ' ك.ب') + '</div><div class="k">حجم الكاش على الجهاز</div></div>' +
       '</div>' +
       '<div class="section card pad">' +
         '<div style="font-weight:800;margin-bottom:4px">نسخة احتياطية كاملة</div>' +
@@ -1078,12 +1078,7 @@ function viewData() {
           '<button class="btn btn-primary btn-block btn-sm" type="submit">حفظ</button>' +
         '</form>' +
       '</div>' +
-      '<div class="section card pad">' +
-        '<div style="font-weight:800;margin-bottom:4px">البيانات التجريبية</div>' +
-        '<div class="small muted" style="margin-bottom:12px">التطبيق بدأ بـ9 وحدات و7 عملاء كتجربة عشان تشوفي شكله. لو عايزة تبدأي نضيف، امسحي التجربة بعد ما تعملي نسخة احتياطية.</div>' +
-        '<button class="btn btn-sm btn-danger btn-block" data-act="clear-seed">مسح البيانات التجريبية</button>' +
-      '</div>' +
-      '<div class="section hint">' + ICON.info +
+'<div class="section hint">' + ICON.info +
         '<div><b>لاحقًا:</b> عشان الفريق كله (7 أفراد) يشتغل على نفس البيانات في نفس الوقت، محتاجين خدمة مشتركة صغيرة (مثل Firebase أو Supabase) — نفس الشاشات، بس البيانات تبقى في السحابة.</div></div>' +
       '<div class="small muted" style="text-align:center;margin:18px 0 10px">دفتر العقار — نسخة 1.0</div>'
   });
